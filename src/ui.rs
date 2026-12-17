@@ -331,6 +331,12 @@ impl UI {
 
         // Render
         self.imgui_platform.prepare_render(&ui, window);
+        let draw_data = ui.render();
+        // imgui builds a slice from a null pointer when there is nothing to draw, such as on the
+        // first frame, which panics in debug builds
+        if draw_data.draw_lists_count() == 0 {
+            return;
+        }
         let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
             label: Some("ui_render_pass"),
             color_attachments: &[Some(RenderPassColorAttachment {
@@ -344,7 +350,7 @@ impl UI {
             depth_stencil_attachment: None,
         });
         self.imgui_renderer
-            .render(ui.render(), queue, device, &mut pass)
+            .render(draw_data, queue, device, &mut pass)
             .expect("Failed to render UI");
     }
 
