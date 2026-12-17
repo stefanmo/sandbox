@@ -61,6 +61,7 @@ Invariants that are easy to break:
 
 - `heap_array.rs` allocates the grid arrays directly on the heap with `unsafe`, because `Box::new([...])` builds the ~1 MB array on the stack first. Its array types are tied to `SANDBOX_WIDTH`/`SANDBOX_HEIGHT`.
 - `pixels` is a git dependency on a fork (`JMS55/pixels`, branch `main`). All wgpu types come from the `pixels::wgpu` re-export and are handed to `imgui-wgpu`, so `pixels`, `imgui-wgpu` and the `wgpu` entry in `Cargo.toml` have to resolve to a single wgpu version.
+- `imgui_platform.rs` feeds winit events to imgui. It replaces `imgui-winit-support`, whose winit 0.27 releases need a newer imgui and wgpu. Do not go below winit 0.27 / smithay-client-toolkit 0.16.1: older versions show no window on current Wayland compositors.
 
 ## Adding a particle type
 
