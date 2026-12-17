@@ -7,6 +7,8 @@ release_always = false
 release_commits = '^(feat|fix|perf)[(:!]|^\w+(\(.+\))?!:|BREAKING CHANGE:'
 
 [changelog]
+# List breaking changes of any type; the version bump already counts them.
+protect_breaking_commits = true
 commit_parsers = [
     { message = "^feat", group = "added" },
     { message = "^fix", group = "fixed" },
