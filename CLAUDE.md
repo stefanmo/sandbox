@@ -15,7 +15,7 @@ cargo check
 cargo fmt              # code is rustfmt-clean with default settings; keep it that way
 ```
 
-- There are no tests, no CI and no lint config. Verification means `cargo check` plus running the game.
+- There are no tests, no lint config and no build CI. Verification means `cargo check` plus running the game. The only workflows lint commit messages and cut releases (see Commits and releases).
 - A C++ compiler must be on `PATH`: `imgui-sys` compiles Dear ImGui from source. Without one the build fails at `imgui-sys` with "Failed to find tool. Is `c++` installed?" (Fedora: `gcc-c++`).
 - Debug builds show the FPS counter by default (`cfg!(debug_assertions)`). In-game, `2` toggles FPS and `3` toggles the puffin profiler, which is the way to measure the `update`/`render` scopes.
 - Flatpak: `flatpak/com.github.jms55.Sandbox.json` builds with `cargo --offline build --release` from the vendored crate list in `flatpak/crate-sources.json`. That list has to match `Cargo.lock`; it is currently stale (it still points at `parasyte/pixels`, while `Cargo.lock` pins the `JMS55/pixels` fork).
@@ -71,8 +71,14 @@ The compiler enforces most of this through the exhaustive matches; the starred s
 3. Add `update_*`/`move_*` functions in `behavior.rs` as needed.
 4. `ui.rs`: `ptype_ui_color` and `ptype_ui_text_color`; use `unreachable!()` for types the player cannot place (Glass, SuperLife, Blood, Smoke, Steam).
 5. \* If placeable: a `particle_selector_button` in `UI::render` (the selector's width `1416` is hardcoded in two places), a key in `handle_key_press` (`main.rs`), and the controls list in `README.md`.
-6. \* `CHANGELOG.md`.
+6. \* Commit it as `feat:` so it reaches the changelog.
+
+## Commits and releases
+
+- Commit messages follow Conventional Commits: `type(scope): description`. Allowed types: `feat`, `fix`, `perf`, `refactor`, `docs`, `style`, `test`, `build`, `ci`, `chore`, `revert` (`committed.toml`). The `Commits` workflow checks every commit in a PR; when squash-merging, the PR title becomes the commit and must follow the same format. The check also enforces subject and body lines of at most 72 characters, no trailing punctuation on the subject, no WIP or fixup commits, and no merge commits inside a PR (rebase instead of merging master into it).
+- The type decides the release: `feat` bumps minor, `fix` and `perf` bump patch, and `!` after the type or a `BREAKING CHANGE:` footer bumps major. Other types never trigger a release. The changelog lists only `feat`, `fix`, `perf` and `refactor` commits plus breaking changes of any type, so write those descriptions for players.
+- release-plz (`release-plz.toml`, `.github/workflows/release-plz.yml`) keeps a release PR open with the version bump and changelog entry. Merging it tags `vX.Y.Z` and publishes the GitHub release. Do not bump `version` in `Cargo.toml` or edit released `CHANGELOG.md` entries by hand; hand-written notes go under `## [Unreleased]`.
 
 ## Project notes
 
-`todo.md` holds the known bugs, the todo list and the release procedure: bump the `Cargo.toml` version, `cargo update`, update `CHANGELOG.md`, add a `<release>` to `flatpak/com.github.jms55.Sandbox.metainfo.xml`, regenerate `flatpak/crate-sources.json` (`todo.md` calls it `cargo-sources.json`), refresh `flatpak/screenshot.png` if needed, tag the commit, update the Flathub repo.
+`todo.md` holds the known bugs, the todo list and the release procedure (release-plz plus the manual Flatpak steps).
