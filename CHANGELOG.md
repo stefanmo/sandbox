@@ -1,8 +1,13 @@
-# 1.4.0 (????-??-??)
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+## [Unreleased]
+
 ### Misc
 * Improve Glitch graphics
 
-# 1.3.0 (2021-02-14)
+## [1.3.0] - 2021-02-14
 ### Gameplay
 * Acid now generates heat when added to Water
 * Fire now dissipates after not moving for a few seconds
@@ -16,7 +21,7 @@
 * Fixed crashes on Windows
 * Fixed broken window resizing
 
-# 1.2.0 (2020-10-03)
+## [1.2.0] - 2020-10-03
 ### Gameplay
 * Added a UI
 * Tweaked Fire spread
@@ -28,7 +33,7 @@
 ### Bugfixes
 * Cryotheum coldsnap now properly triggers
 
-# 1.1.0 (2020-07-22)
+## [1.1.0] - 2020-07-22
 ### Gameplay
 * Added the Steam particle
 * Added the Glitch particle
@@ -41,5 +46,5 @@
 ### Bugfixes
 * Fixed a bug where stacking any particle on top of dry Sand would let Water go through that particle to turn the Sand wet
 
-# 1.0.0 (2020-07-12)
+## [1.0.0] - 2020-07-12
 * First release

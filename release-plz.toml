@@ -1,0 +1,15 @@
+[workspace]
+# Read the last released version from git tags (v1.3.0), not crates.io.
+git_only = true
+# Release only when the release PR is merged.
+release_always = false
+# Only these commits open or update a release PR.
+release_commits = '^(feat|fix|perf)[(:!]|^\w+(\(.+\))?!:|BREAKING CHANGE:'
+
+[changelog]
+commit_parsers = [
+    { message = "^feat", group = "added" },
+    { message = "^fix", group = "fixed" },
+    { message = "^(perf|refactor)", group = "changed" },
+    { message = "^.*", skip = true },
+]
