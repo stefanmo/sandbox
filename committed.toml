@@ -1,0 +1,6 @@
+style = "conventional"
+allowed_types = ["feat", "fix", "perf", "refactor", "docs", "style", "test", "build", "ci", "chore", "revert"]
+subject_length = 72
+subject_capitalized = false
+imperative_subject = false
+ignore_author_re = "dependabot"
