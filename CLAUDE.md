@@ -75,7 +75,7 @@ The compiler enforces most of this through the exhaustive matches; the starred s
 
 ## Commits and releases
 
-- Commit messages follow Conventional Commits: `type(scope): description`. Allowed types: `feat`, `fix`, `perf`, `refactor`, `docs`, `style`, `test`, `build`, `ci`, `chore`, `revert` (`committed.toml`). The `Commits` workflow checks every commit in a PR; when squash-merging, the PR title becomes the commit and must follow the same format.
+- Commit messages follow Conventional Commits: `type(scope): description`. Allowed types: `feat`, `fix`, `perf`, `refactor`, `docs`, `style`, `test`, `build`, `ci`, `chore`, `revert` (`committed.toml`). The `Commits` workflow checks every commit in a PR; when squash-merging, the PR title becomes the commit and must follow the same format. The check also enforces subject and body lines of at most 72 characters, no trailing punctuation on the subject, no WIP or fixup commits, and no merge commits inside a PR (rebase instead of merging master into it).
 - The type decides the release: `feat` bumps minor, `fix` and `perf` bump patch, and `!` after the type or a `BREAKING CHANGE:` footer bumps major. Other types never trigger a release. The changelog lists only `feat`, `fix`, `perf` and `refactor` commits plus breaking changes of any type, so write those descriptions for players.
 - release-plz (`release-plz.toml`, `.github/workflows/release-plz.yml`) keeps a release PR open with the version bump and changelog entry. Merging it tags `vX.Y.Z` and publishes the GitHub release. Do not bump `version` in `Cargo.toml` or edit released `CHANGELOG.md` entries by hand; hand-written notes go under `## [Unreleased]`.
 
