@@ -72,8 +72,8 @@ The compiler enforces most of this through the exhaustive matches; the starred s
 1. Add the `ParticleType` variant and fill in every `match` in `impl Particle` (`particle.rs`).
 2. \* Add an arm to `Distribution<ParticleType> for Standard` and bump its `gen_range(0..18)`. Glitch uses this to spawn random types.
 3. Add `update_*`/`move_*` functions in `behavior.rs` as needed.
-4. `ui.rs`: `ptype_ui_color` and `ptype_ui_text_color`; use `unreachable!()` for types the player cannot place (Glass, SuperLife, Blood, Smoke, Steam).
-5. \* If placeable: a `particle_selector_button` in `UI::render` (the selector's width `1416` is hardcoded in two places), a key in `handle_key_press` (`main.rs`), and the controls list in `README.md`.
+4. `ui.rs`: `ptype_ui_color`; `toolbar.rs`: an arm in `draw_symbol`. Use `unreachable!()` for types the player cannot place (Glass, SuperLife, Blood, Smoke, Steam).
+5. \* If placeable: an entry in `TOOLS` (`toolbar.rs`) and a bump of `TOOL_COUNT` (`layout.rs`), a key in `handle_key_press` (`main.rs`) matching the key in `TOOLS`, and the controls list in `README.md`.
 6. \* Commit it as `feat:` so it reaches the changelog.
 
 ## Commits and releases

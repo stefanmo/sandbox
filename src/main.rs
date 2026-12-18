@@ -6,6 +6,7 @@ mod layout;
 mod particle;
 mod post_process;
 mod sandbox;
+mod toolbar;
 mod ui;
 
 use crate::layout::{
