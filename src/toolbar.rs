@@ -173,6 +173,63 @@ impl<'a> Pen<'a> {
     }
 }
 
+// Filled shapes, in 24×24 grid units. `Pen::fill` needs each one convex and clockwise on
+// screen (y down), which Dear ImGui's anti-aliasing assumes.
+const SAND_PILE: &[(f32, f32)] = &[
+    (3.0, 20.0),
+    (7.0, 13.0),
+    (12.0, 9.5),
+    (17.0, 13.0),
+    (21.0, 20.0),
+];
+const WATER_TIP: &[(f32, f32)] = &[(12.0, 3.0), (18.0, 12.0), (6.0, 12.0)];
+const ACID_LIQUID: &[(f32, f32)] = &[
+    (7.0, 15.0),
+    (17.0, 15.0),
+    (19.0, 19.5),
+    (18.0, 20.5),
+    (6.0, 20.5),
+    (5.0, 19.5),
+];
+const LEAF_LEFT: &[(f32, f32)] = &[
+    (12.0, 13.0),
+    (8.0, 12.5),
+    (5.5, 9.5),
+    (5.0, 5.0),
+    (9.0, 6.0),
+    (11.5, 9.0),
+];
+const LEAF_RIGHT: &[(f32, f32)] = &[
+    (12.0, 11.0),
+    (12.5, 7.5),
+    (15.0, 4.5),
+    (19.0, 4.0),
+    (18.5, 8.0),
+    (16.0, 10.5),
+];
+const BOLT_TOP: &[(f32, f32)] = &[(13.0, 2.0), (12.0, 10.0), (11.0, 14.0), (4.0, 14.0)];
+const BOLT_BOTTOM: &[(f32, f32)] = &[(12.0, 10.0), (19.0, 10.0), (10.0, 22.0), (11.0, 14.0)];
+const FLAME: &[(f32, f32)] = &[
+    (12.0, 2.0),
+    (15.5, 6.5),
+    (18.0, 11.0),
+    (18.0, 15.0),
+    (16.0, 19.0),
+    (12.0, 21.0),
+    (8.0, 19.0),
+    (6.0, 15.0),
+    (6.5, 11.5),
+    (8.5, 7.5),
+];
+const FLAME_CORE: &[(f32, f32)] = &[
+    (12.0, 10.0),
+    (14.5, 14.0),
+    (14.0, 17.5),
+    (12.0, 19.0),
+    (10.0, 17.5),
+    (9.5, 14.0),
+];
+
 /// Draw the symbol for `ptype` in a `size`×`size` square with its top-left at `origin`.
 pub fn draw_symbol(
     draw_list: &DrawListMut,
@@ -199,23 +256,14 @@ pub fn draw_symbol(
         }
         // A pile with grains falling onto it
         Some(ParticleType::Sand) => {
-            pen.fill(
-                &[
-                    (3.0, 20.0),
-                    (7.0, 13.0),
-                    (12.0, 9.5),
-                    (17.0, 13.0),
-                    (21.0, 20.0),
-                ],
-                c,
-            );
+            pen.fill(SAND_PILE, c);
             pen.circle((12.0, 5.0), 1.3, c);
             pen.circle((8.5, 2.5), 1.0, c);
         }
         // Drop
         Some(ParticleType::Water) => {
             pen.circle((12.0, 15.0), 7.0, c);
-            pen.fill(&[(12.0, 3.0), (6.0, 12.0), (18.0, 12.0)], c);
+            pen.fill(WATER_TIP, c);
         }
         // Flask with liquid in it
         Some(ParticleType::Acid) => {
@@ -234,17 +282,7 @@ pub fn draw_symbol(
                 c,
                 2.0,
             );
-            pen.fill(
-                &[
-                    (7.0, 15.0),
-                    (17.0, 15.0),
-                    (19.0, 19.5),
-                    (18.0, 20.5),
-                    (6.0, 20.5),
-                    (5.0, 19.5),
-                ],
-                c,
-            );
+            pen.fill(ACID_LIQUID, c);
         }
         // Reinforced block
         Some(ParticleType::Iridium) => {
@@ -260,28 +298,8 @@ pub fn draw_symbol(
         // Sprout
         Some(ParticleType::Plant) => {
             pen.stroke(&[(12.0, 21.0), (12.0, 10.0)], c, 2.0);
-            pen.fill(
-                &[
-                    (12.0, 13.0),
-                    (8.0, 12.5),
-                    (5.5, 9.5),
-                    (5.0, 5.0),
-                    (9.0, 6.0),
-                    (11.5, 9.0),
-                ],
-                c,
-            );
-            pen.fill(
-                &[
-                    (12.0, 11.0),
-                    (12.5, 7.5),
-                    (15.0, 4.5),
-                    (19.0, 4.0),
-                    (18.5, 8.0),
-                    (16.0, 10.5),
-                ],
-                c,
-            );
+            pen.fill(LEAF_LEFT, c);
+            pen.fill(LEAF_RIGHT, c);
         }
         // Snowflake
         Some(ParticleType::Cryotheum) => {
@@ -313,8 +331,8 @@ pub fn draw_symbol(
         }
         // Bolt, as two convex halves (fill only takes convex polygons)
         Some(ParticleType::Electricity) => {
-            pen.fill(&[(13.0, 2.0), (4.0, 14.0), (11.0, 14.0), (12.0, 10.0)], c);
-            pen.fill(&[(12.0, 10.0), (19.0, 10.0), (10.0, 22.0), (11.0, 14.0)], c);
+            pen.fill(BOLT_TOP, c);
+            pen.fill(BOLT_BOTTOM, c);
             // Cover the anti-aliased seam where the halves meet
             pen.stroke(&[(12.0, 10.0), (11.0, 14.0)], c, 1.0);
         }
@@ -332,32 +350,8 @@ pub fn draw_symbol(
         }
         // Flame with a bright core
         Some(ParticleType::Fire) => {
-            pen.fill(
-                &[
-                    (12.0, 2.0),
-                    (15.0, 6.5),
-                    (18.0, 11.0),
-                    (18.0, 15.0),
-                    (16.0, 19.0),
-                    (12.0, 21.0),
-                    (8.0, 19.0),
-                    (6.0, 15.0),
-                    (6.5, 11.5),
-                    (9.0, 7.5),
-                ],
-                c,
-            );
-            pen.fill(
-                &[
-                    (12.0, 10.0),
-                    (14.5, 14.0),
-                    (14.0, 17.5),
-                    (12.0, 19.0),
-                    (10.0, 17.5),
-                    (9.5, 14.0),
-                ],
-                rgb(255, 220, 120),
-            );
+            pen.fill(FLAME, c);
+            pen.fill(FLAME_CORE, rgb(255, 220, 120));
         }
         // Diagonal mirror and a reflected ray
         Some(ParticleType::Mirror) => {
@@ -413,6 +407,37 @@ mod tests {
         );
         assert!(TOOLS[0].0 == None);
         assert!(TOOLS[13].0 == Some(ParticleType::Glitch));
+    }
+
+    #[test]
+    fn filled_shapes_are_convex_and_clockwise() {
+        let shapes = [
+            ("SAND_PILE", SAND_PILE),
+            ("WATER_TIP", WATER_TIP),
+            ("ACID_LIQUID", ACID_LIQUID),
+            ("LEAF_LEFT", LEAF_LEFT),
+            ("LEAF_RIGHT", LEAF_RIGHT),
+            ("BOLT_TOP", BOLT_TOP),
+            ("BOLT_BOTTOM", BOLT_BOTTOM),
+            ("FLAME", FLAME),
+            ("FLAME_CORE", FLAME_CORE),
+        ];
+        let bad: Vec<&str> = shapes
+            .iter()
+            .filter(|(_, points)| {
+                (0..points.len()).any(|i| {
+                    let (a, b, c) = (
+                        points[i],
+                        points[(i + 1) % points.len()],
+                        points[(i + 2) % points.len()],
+                    );
+                    // With y pointing down, a clockwise turn has a positive cross product
+                    (b.0 - a.0) * (c.1 - b.1) - (b.1 - a.1) * (c.0 - b.0) <= 0.0
+                })
+            })
+            .map(|(name, _)| *name)
+            .collect();
+        assert!(bad.is_empty(), "not convex and clockwise: {:?}", bad);
     }
 
     #[test]
