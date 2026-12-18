@@ -76,6 +76,11 @@ pub fn play_area(window_px: (u32, u32), toolbar_height_px: u32) -> (u32, u32) {
     )
 }
 
+/// Whether a window position is inside the play area, where a click starts painting.
+pub fn in_play_area(pos: (f64, f64), play_area: (u32, u32)) -> bool {
+    pos.0 >= 0.0 && pos.1 >= 0.0 && pos.0 < play_area.0 as f64 && pos.1 < play_area.1 as f64
+}
+
 /// Where the sandbox is drawn inside the play area: the largest integer scale that fits,
 /// centred, or a fractional fit when the play area is smaller than the sandbox.
 pub fn sandbox_viewport(play_area: (u32, u32)) -> Rect {
@@ -231,6 +236,14 @@ mod tests {
         assert_eq!(window_to_cell((0.0, 0.0), v), (0, 0));
         assert_eq!(window_to_cell((-50.0, 5000.0), v), (0, 269));
         assert_eq!(window_to_cell((5000.0, 700.0), v), (479, 269));
+    }
+
+    #[test]
+    fn press_counts_only_inside_play_area() {
+        assert!(in_play_area((10.0, 809.5), (1440, 810)));
+        assert!(!in_play_area((10.0, 810.0), (1440, 810)));
+        assert!(!in_play_area((-1.0, 5.0), (1440, 810)));
+        assert!(!in_play_area((1440.0, 5.0), (1440, 810)));
     }
 
     #[test]

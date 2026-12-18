@@ -10,7 +10,7 @@ mod toolbar;
 mod ui;
 
 use crate::layout::{
-    play_area, sandbox_viewport, toolbar_height_px, toolbar_layout, Rect, TOOL_COUNT,
+    in_play_area, play_area, sandbox_viewport, toolbar_height_px, toolbar_layout, Rect, TOOL_COUNT,
 };
 use crate::particle::ParticleType;
 use crate::post_process::PostProcess;
@@ -87,12 +87,15 @@ fn main() {
                 // Mouse events
                 WindowEvent::CursorMoved { position, .. } => game.handle_cursor_move(*position),
                 WindowEvent::MouseInput { button, state, .. } => {
-                    if *button == MouseButton::Left
-                        && (!ui.ui_wants_mouse_input()
-                            || game.x_axis_locked.is_some()
-                            || game.y_axis_locked.is_some())
-                    {
-                        game.should_place_particles = *state == ElementState::Pressed;
+                    // A stroke starts only on a press inside the play area that the UI does
+                    // not claim, so clicks on the toolbar never paint; releasing anywhere ends it
+                    if *button == MouseButton::Left {
+                        game.should_place_particles = *state == ElementState::Pressed
+                            && !ui.ui_wants_mouse_input()
+                            && in_play_area(
+                                (game.cursor_position.x, game.cursor_position.y),
+                                play_area_px(&window, &ui),
+                            );
                     }
                 }
 
