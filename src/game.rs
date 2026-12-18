@@ -1,9 +1,8 @@
+use crate::layout::{snap_window_size, window_to_cell, Rect};
 use crate::particle::{Particle, ParticleType};
-use crate::post_process::PostProcess;
 use crate::sandbox::{Sandbox, SANDBOX_HEIGHT, SANDBOX_WIDTH};
-use pixels::Pixels;
 use std::time::{Duration, Instant};
-use winit::dpi::PhysicalPosition;
+use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::window::Window;
 
 const TARGET_TIME_PER_UPDATE: Duration = Duration::from_nanos(16666670);
@@ -73,7 +72,7 @@ impl Game {
 
     /// Place particles in a straight line from previous_cursor_position to cursor_position
     /// In addition, use data cached from WindowEvent::CursorMoved to ensure all gestures are properly captured
-    pub fn place_queued_particles(&mut self, pixels: &Pixels) {
+    pub fn place_queued_particles(&mut self, viewport: Rect) {
         // Queue current position if should_place_particles
         if self.should_place_particles {
             self.particle_placement_queue
@@ -92,12 +91,8 @@ impl Game {
                     p2.y = locked_y;
                 }
             }
-            let (p1x, p1y) = pixels
-                .window_pos_to_pixel(p1.into())
-                .unwrap_or_else(|p| pixels.clamp_pixel_pos(p));
-            let (p2x, p2y) = pixels
-                .window_pos_to_pixel(p2.into())
-                .unwrap_or_else(|p| pixels.clamp_pixel_pos(p));
+            let (p1x, p1y) = window_to_cell((p1.x, p1.y), viewport);
+            let (p2x, p2y) = window_to_cell((p2.x, p2.y), viewport);
 
             // Don't place multiple Electricity vertically
             let brush_size_x = self.brush_size as usize;
@@ -151,36 +146,28 @@ impl Game {
         }
     }
 
-    pub fn handle_window_resize(
-        &mut self,
-        window: &Window,
-        pixels: &mut Pixels,
-        post_process: &mut PostProcess,
-    ) {
-        // If a window resize is scheduled
-        if let Some(last_window_resize) = self.last_window_resize {
-            // Snap the window size to multiples of SIMULATION_SIZE when less than 20% away
-            if last_window_resize.elapsed() >= Duration::from_millis(50) {
-                let mut surface_size = window.inner_size();
-                surface_size.width = surface_size.width.max(SANDBOX_WIDTH as u32);
-                surface_size.height = surface_size.height.max(SANDBOX_HEIGHT as u32);
-                let width_ratio = surface_size.width as f64 / SANDBOX_WIDTH as f64;
-                let height_ratio = surface_size.height as f64 / SANDBOX_HEIGHT as f64;
-
-                if (width_ratio.fract() < 0.20 || width_ratio.fract() > 0.80)
-                    && (height_ratio.fract() < 0.20 || height_ratio.fract() > 0.80)
-                {
-                    surface_size.width = width_ratio.round() as u32 * SANDBOX_WIDTH as u32;
-                    surface_size.height = height_ratio.round() as u32 * SANDBOX_HEIGHT as u32;
-
-                    window.set_inner_size(surface_size);
-
-                    pixels.resize_surface(surface_size.width, surface_size.height);
-                    post_process.resize(pixels.device(), surface_size.width, surface_size.height);
-                }
-
+    /// Once the window has stopped resizing, snap the play area to a multiple of the sandbox
+    /// size. Returns whether the window size was changed.
+    pub fn handle_window_resize(&mut self, window: &Window, toolbar_visible: bool) -> bool {
+        match self.last_window_resize {
+            Some(last_window_resize)
+                if last_window_resize.elapsed() >= Duration::from_millis(50) =>
+            {
                 self.last_window_resize = None;
+                let size = window.inner_size();
+                match snap_window_size(
+                    (size.width, size.height),
+                    window.scale_factor(),
+                    toolbar_visible,
+                ) {
+                    Some((width, height)) => {
+                        window.set_inner_size(PhysicalSize::new(width, height));
+                        true
+                    }
+                    None => false,
+                }
             }
+            _ => false,
         }
     }
 }

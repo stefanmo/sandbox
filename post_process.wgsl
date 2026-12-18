@@ -83,3 +83,8 @@ fn final_pass_main(@location(0) texture_coordinates: vec2<f32>) -> FragmentOutpu
     color.a = 1.0;
     return FragmentOutput(color);
 }
+
+@fragment
+fn scale_main(@location(0) texture_coordinates: vec2<f32>) -> FragmentOutput {
+    return FragmentOutput(textureSample(input_texture, texture_sampler, texture_coordinates));
+}

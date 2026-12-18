@@ -1,12 +1,15 @@
 use crate::imgui_platform::ImguiPlatform;
+use crate::layout::{toolbar_layout, TOOL_COUNT};
 use crate::particle::ParticleType;
 use crate::sandbox::Sandbox;
+use crate::toolbar::{tool_button, TOOLS};
 use imgui::{Condition, Context, FontSource, Slider, StyleColor, StyleVar, Window as ImWindow};
 use imgui_wgpu::{Renderer, RendererConfig};
 use pixels::wgpu::*;
 use puffin::GlobalProfiler;
 use puffin_imgui::ProfilerUi;
 use std::time::Duration;
+use winit::dpi::LogicalSize;
 use winit::event::Event;
 use winit::window::Window;
 
@@ -20,6 +23,8 @@ pub struct UI {
     should_display_profiler: bool,
 
     was_paused_before_popup: bool,
+    empty_requested: bool,
+    empty_popup_open: bool,
     profiler_ui: ProfilerUi,
 }
 
@@ -54,6 +59,8 @@ impl UI {
             should_display_profiler: false,
 
             was_paused_before_popup: false,
+            empty_requested: false,
+            empty_popup_open: false,
             profiler_ui: ProfilerUi::default(),
         }
     }
@@ -68,6 +75,15 @@ impl UI {
         }]);
         self.imgui_renderer
             .reload_font_texture(&mut self.imgui, device, queue);
+    }
+
+    pub fn toolbar_visible(&self) -> bool {
+        self.should_display_ui
+    }
+
+    /// Ask to empty the sandbox: the confirmation popup opens on the next frame.
+    pub fn request_empty_sandbox(&mut self) {
+        self.empty_requested = true;
     }
 
     pub fn toggle_display_ui(&mut self) {
@@ -112,58 +128,6 @@ impl UI {
     ) {
         let ui = self.imgui.frame();
 
-        // Function to create particle selection buttons
-        let mut button_x = 0.0;
-        let mut particle_selector_button = |text: &str, ptype: Option<ParticleType>| {
-            ui.set_cursor_pos([
-                button_x,
-                if ptype == *selected_particle {
-                    0.0
-                } else {
-                    8.0
-                },
-            ]);
-            button_x += if ptype == *selected_particle {
-                108.0
-            } else {
-                93.0
-            };
-
-            let button_color = ptype_ui_color(ptype);
-            let button_color = [
-                button_color[0] as f32 / 255.0,
-                button_color[1] as f32 / 255.0,
-                button_color[2] as f32 / 255.0,
-                0.95,
-            ];
-            let text_color = ptype_ui_text_color(ptype);
-            let text_color = [
-                text_color[0] as f32 / 255.0,
-                text_color[1] as f32 / 255.0,
-                text_color[2] as f32 / 255.0,
-                1.0,
-            ];
-            let style1 = [
-                ui.push_style_color(StyleColor::Button, button_color),
-                ui.push_style_color(StyleColor::ButtonHovered, button_color),
-                ui.push_style_color(StyleColor::ButtonActive, button_color),
-                ui.push_style_color(StyleColor::Text, text_color),
-            ];
-            let style2 = ui.push_style_var(StyleVar::FrameRounding(6.0));
-            let size = if ptype == *selected_particle {
-                [100.0, 55.0]
-            } else {
-                [85.0, 40.0]
-            };
-            if ui.button_with_size(text, size) {
-                *selected_particle = ptype;
-            }
-            for style in style1 {
-                style.pop();
-            }
-            style2.pop();
-        };
-
         // Setup styles
         let foreground_color1 = [
             (230.0 / 255.0f32),
@@ -172,9 +136,9 @@ impl UI {
             0.95,
         ];
         let background_color1 = [
-            (92.0 / 255.0f32),
-            (64.0 / 255.0f32),
-            (38.0 / 255.0f32),
+            (43.0 / 255.0f32),
+            (43.0 / 255.0f32),
+            (43.0 / 255.0f32),
             0.95,
         ];
         let foreground_color2 = [
@@ -211,104 +175,63 @@ impl UI {
             ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0])),
         ];
 
-        // Draw toggle UI checkbox
-        let should_display_ui = &mut self.should_display_ui;
-        ImWindow::new("toggle_ui_window")
-            .position([10.0, 27.0], Condition::Always)
-            .title_bar(false)
-            .draw_background(false)
-            .movable(false)
-            .resizable(false)
-            .build(&ui, || {
-                ui.checkbox("Toggle UI", should_display_ui);
-            });
-
+        // Draw the toolbar along the bottom of the window. It spans the whole strip so that
+        // clicks anywhere on it go to the UI, not the sandbox.
+        let window_size: LogicalSize<f32> = window.inner_size().to_logical(window.scale_factor());
+        let mut toolbar_height = 0.0;
         if self.should_display_ui {
-            // Draw particle selection buttons
-            ImWindow::new("particle_selection_window")
-                .always_auto_resize(true)
-                .content_size([1416.0, 55.0])
-                .position([108.0, 10.0], Condition::Always)
+            let layout = toolbar_layout(window_size.width, TOOL_COUNT);
+            toolbar_height = layout.height;
+            let empty_requested = &mut self.empty_requested;
+            ImWindow::new("toolbar_window")
+                .position([0.0, window_size.height - layout.height], Condition::Always)
+                .size([window_size.width, layout.height], Condition::Always)
                 .title_bar(false)
                 .draw_background(false)
                 .movable(false)
                 .resizable(false)
-                .horizontal_scrollbar(true)
+                .collapsible(false)
+                .scroll_bar(false)
+                .scrollable(false)
                 .build(&ui, || {
-                    particle_selector_button("Delete Tool", None);
-                    particle_selector_button("Sand", Some(ParticleType::Sand));
-                    particle_selector_button("Water", Some(ParticleType::Water));
-                    particle_selector_button("Acid", Some(ParticleType::Acid));
-                    particle_selector_button("Iridium", Some(ParticleType::Iridium));
-                    particle_selector_button("Replicator", Some(ParticleType::Replicator));
-                    particle_selector_button("Plant", Some(ParticleType::Plant));
-                    particle_selector_button("Cryotheum", Some(ParticleType::Cryotheum));
-                    particle_selector_button("Unstable", Some(ParticleType::Unstable));
-                    particle_selector_button("Electricity", Some(ParticleType::Electricity));
-                    particle_selector_button("Life", Some(ParticleType::Life));
-                    particle_selector_button("Fire", Some(ParticleType::Fire));
-                    particle_selector_button("Mirror", Some(ParticleType::Mirror));
-                    particle_selector_button("Glitch", Some(ParticleType::Glitch));
-                });
-
-            let y = if window.inner_size().width < 1416 {
-                87.0
-            } else {
-                75.0
-            };
-            let was_paused_before_popup = &mut self.was_paused_before_popup;
-            ImWindow::new("second_row_window")
-                .always_auto_resize(true)
-                .position([10.0, y], Condition::Always)
-                .title_bar(false)
-                .draw_background(false)
-                .movable(false)
-                .resizable(false)
-                .build(&ui, || {
-                    // Draw the pause game checkbox
-                    ui.set_cursor_pos([0.0, 4.0]);
-                    ui.checkbox("Paused", game_paused);
-                    // Draw the emoty sandbox button
-                    ui.set_cursor_pos([84.0, 1.0]);
-                    if ui.button_with_size("Empty Sandbox", [125.0, 27.0]) {
-                        *was_paused_before_popup = *game_paused;
-                        *game_paused = true;
-                        ui.open_popup("empty_sandbox_popup");
+                    ui.set_window_font_scale(0.8);
+                    for (index, &pos) in layout.tools.iter().enumerate() {
+                        let ptype = TOOLS[index].0;
+                        if tool_button(&ui, index, pos, ptype == *selected_particle) {
+                            *selected_particle = ptype;
+                        }
                     }
-                    // Draw the empty sandbox popup
-                    style2.clear();
-                    ui.popup_modal("empty_sandbox_popup")
-                        .title_bar(false)
-                        .movable(false)
-                        .resizable(false)
-                        .build(&ui, || {
-                            ui.text("Empty Sandbox?");
-                            if ui.button_with_size("Yes", [60.0, 30.0]) {
-                                sandbox.empty_out();
-                                ui.close_current_popup();
-                                *game_paused = *was_paused_before_popup;
-                            }
-                            ui.same_line();
-                            if ui.button_with_size("No", [60.0, 30.0]) {
-                                ui.close_current_popup();
-                                *game_paused = *was_paused_before_popup;
-                            }
-                        });
-                    style2 = vec![
-                        ui.push_style_var(StyleVar::FrameRounding(4.0)),
-                        ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0])),
-                        ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0])),
-                    ];
-                    // Draw the brush size slider
-                    ui.set_cursor_pos([219.0, 4.0]);
-                    Slider::new("Brush Size", 1, 10).build(&ui, brush_size);
+
+                    let [x, y] = layout.controls;
+                    // Brush size
+                    ui.set_cursor_pos([x, y + 14.0]);
+                    ui.align_text_to_frame_padding();
+                    ui.text("Brush");
+                    ui.same_line();
+                    ui.set_next_item_width(110.0);
+                    Slider::new("##brush_size", 1, 10).build(&ui, brush_size);
+                    ui.same_line();
+                    ui.text_disabled("- / =");
+                    // Pause and empty sandbox
+                    ui.set_cursor_pos([x, y + 52.0]);
+                    let pause_label = if *game_paused {
+                        "Resume (Space)"
+                    } else {
+                        "Pause (Space)"
+                    };
+                    if ui.button_with_size(pause_label, [96.0, 30.0]) {
+                        *game_paused = !*game_paused;
+                    }
+                    ui.set_cursor_pos([x + 104.0, y + 52.0]);
+                    if ui.button_with_size("Empty (Bksp)", [96.0, 30.0]) {
+                        *empty_requested = true;
+                    }
                 });
         }
 
         // Draw the FPS counter
         if self.should_display_fps {
-            let height: f32 = window.inner_size().to_logical(window.scale_factor()).height;
-            let y = height - 26.0;
+            let y = window_size.height - toolbar_height - 26.0;
             ImWindow::new("fps_window")
                 .always_auto_resize(true)
                 .position([10.0, y], Condition::Always)
@@ -319,6 +242,42 @@ impl UI {
                 .no_inputs()
                 .build(&ui, || ui.text(format!("FPS: {:.0}", ui.io().framerate)));
         }
+
+        // Draw the empty sandbox popup, asked for by the toolbar button or Backspace. It lives
+        // outside the toolbar so that it also works while the toolbar is hidden.
+        style2.clear();
+        if self.empty_requested {
+            self.empty_requested = false;
+            if start_empty_confirmation(
+                self.empty_popup_open,
+                game_paused,
+                &mut self.was_paused_before_popup,
+            ) {
+                self.empty_popup_open = true;
+                ui.open_popup("empty_sandbox_popup");
+            }
+        }
+        let was_paused_before_popup = self.was_paused_before_popup;
+        let empty_popup_open = &mut self.empty_popup_open;
+        ui.popup_modal("empty_sandbox_popup")
+            .title_bar(false)
+            .movable(false)
+            .resizable(false)
+            .build(&ui, || {
+                ui.text("Empty Sandbox?");
+                if ui.button_with_size("Yes", [60.0, 30.0]) {
+                    sandbox.empty_out();
+                    ui.close_current_popup();
+                    *game_paused = was_paused_before_popup;
+                    *empty_popup_open = false;
+                }
+                ui.same_line();
+                if ui.button_with_size("No", [60.0, 30.0]) {
+                    ui.close_current_popup();
+                    *game_paused = was_paused_before_popup;
+                    *empty_popup_open = false;
+                }
+            });
 
         for style in style1 {
             style.pop();
@@ -364,6 +323,22 @@ impl UI {
     }
 }
 
+/// Start asking whether to empty the sandbox: pause the game and remember whether it was
+/// paused before. Returns whether the popup should be opened; a request while it is already
+/// open changes nothing, so the state from before the first request is kept.
+fn start_empty_confirmation(
+    popup_open: bool,
+    game_paused: &mut bool,
+    was_paused_before_popup: &mut bool,
+) -> bool {
+    if popup_open {
+        return false;
+    }
+    *was_paused_before_popup = *game_paused;
+    *game_paused = true;
+    true
+}
+
 pub fn ptype_ui_color(ptype: Option<ParticleType>) -> [u8; 3] {
     match ptype {
         None => [26, 26, 26],
@@ -388,31 +363,48 @@ pub fn ptype_ui_color(ptype: Option<ParticleType>) -> [u8; 3] {
     }
 }
 
-pub fn ptype_ui_text_color(ptype: Option<ParticleType>) -> [u8; 3] {
-    let light = match ptype {
-        None => true,
-        Some(ParticleType::Sand) => false,
-        Some(ParticleType::Water) => true,
-        Some(ParticleType::Acid) => false,
-        Some(ParticleType::Iridium) => true,
-        Some(ParticleType::Replicator) => true,
-        Some(ParticleType::Plant) => true,
-        Some(ParticleType::Cryotheum) => false,
-        Some(ParticleType::Unstable) => true,
-        Some(ParticleType::Electricity) => false,
-        Some(ParticleType::Glass) => unreachable!(),
-        Some(ParticleType::Life) => true,
-        Some(ParticleType::SuperLife) => unreachable!(),
-        Some(ParticleType::Blood) => unreachable!(),
-        Some(ParticleType::Smoke) => unreachable!(),
-        Some(ParticleType::Fire) => false,
-        Some(ParticleType::Mirror) => false,
-        Some(ParticleType::Steam) => unreachable!(),
-        Some(ParticleType::Glitch) => true,
-    };
-    if light {
-        [204, 204, 204]
-    } else {
-        [0, 0, 0]
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_request_pauses_and_remembers_running_game() {
+        let (mut paused, mut was_paused) = (false, false);
+        assert!(start_empty_confirmation(
+            false,
+            &mut paused,
+            &mut was_paused
+        ));
+        assert!(paused);
+        assert!(!was_paused);
+    }
+
+    #[test]
+    fn empty_request_remembers_paused_game() {
+        let (mut paused, mut was_paused) = (true, false);
+        assert!(start_empty_confirmation(
+            false,
+            &mut paused,
+            &mut was_paused
+        ));
+        assert!(paused);
+        assert!(was_paused);
+    }
+
+    #[test]
+    fn second_request_while_open_keeps_original_pause_state() {
+        let (mut paused, mut was_paused) = (false, false);
+        assert!(start_empty_confirmation(
+            false,
+            &mut paused,
+            &mut was_paused
+        ));
+        assert!(!start_empty_confirmation(
+            true,
+            &mut paused,
+            &mut was_paused
+        ));
+        assert!(paused);
+        assert!(!was_paused);
     }
 }

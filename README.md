@@ -6,6 +6,7 @@
 
 ## Controls
 ### Basic Controls
+* Pick a tool from the toolbar at the bottom of the window; each button shows its key
 * Click and drag the mouse to place particles
 * <kbd>+</kbd> Increases brush size
 * <kbd>-</kbd> Decreases brush size
@@ -32,8 +33,8 @@
 * <kbd>Space</kbd> Toggles pause
 * <kbd>Enter</kbd> Toggles fullscreen
 * <kbd>Esc</kbd> Quits the game
-* <kbd>Backspace</kbd> Empty the sandbox
-* <kbd>1</kbd> Toggle UI on/off
+* <kbd>Backspace</kbd> Empty the sandbox (asks first)
+* <kbd>1</kbd> Hide or show the toolbar
 * <kbd>2</kbd> Toggle FPS display on/off
 * <kbd>3</kbd> Toggle profiling display on/off
 * <kbd>.</kbd> Advances one frame when paused
