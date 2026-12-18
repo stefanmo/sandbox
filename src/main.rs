@@ -8,13 +8,16 @@ mod post_process;
 mod sandbox;
 mod ui;
 
+use crate::layout::{
+    play_area, sandbox_viewport, toolbar_height_px, toolbar_layout, Rect, TOOL_COUNT,
+};
 use crate::particle::ParticleType;
 use crate::post_process::PostProcess;
 use crate::sandbox::{SANDBOX_HEIGHT, SANDBOX_WIDTH};
 use crate::ui::UI;
 use game::Game;
 use pixels::wgpu::BlendState;
-use pixels::{PixelsBuilder, SurfaceTexture};
+use pixels::{Pixels, PixelsBuilder, SurfaceTexture};
 use puffin::profile_scope;
 use std::time::Instant;
 use winit::dpi::LogicalSize;
@@ -33,11 +36,11 @@ fn main() {
         .with_title("Sandbox")
         .with_inner_size(LogicalSize::new(
             (SANDBOX_WIDTH * 3) as f64,
-            (SANDBOX_HEIGHT * 3) as f64,
+            (SANDBOX_HEIGHT * 3) as f64 + toolbar_layout(1440.0, TOOL_COUNT).height as f64,
         ))
         .with_min_inner_size(LogicalSize::new(
             SANDBOX_WIDTH as f64,
-            SANDBOX_HEIGHT as f64,
+            SANDBOX_HEIGHT as f64 + toolbar_layout(SANDBOX_WIDTH as f32, TOOL_COUNT).height as f64,
         ))
         .build(&event_loop)
         .expect("Failed to create a window");
@@ -50,9 +53,12 @@ fn main() {
             .blend_state(BlendState::REPLACE)
             .build()
             .expect("Failed to setup rendering");
-    let mut post_process =
-        PostProcess::new(pixels.device(), surface_size.width, surface_size.height);
     let mut ui = UI::new(&window, pixels.device(), pixels.queue());
+    let mut post_process = PostProcess::new(
+        pixels.device(),
+        pixels.texture(),
+        play_area_px(&window, &ui),
+    );
 
     // Handle events
     event_loop.run(move |event, _, control_flow| {
@@ -68,13 +74,13 @@ fn main() {
             Event::WindowEvent { event, .. } => match event {
                 // Window events
                 WindowEvent::CloseRequested => *control_flow = ControlFlow::Exit,
-                WindowEvent::Resized(new_size) => {
-                    pixels.resize_surface(new_size.width, new_size.height);
-                    post_process.resize(pixels.device(), new_size.width, new_size.height);
+                WindowEvent::Resized(_) => {
+                    relayout(&window, &mut pixels, &mut post_process, &ui);
                     game.last_window_resize = Some(Instant::now());
                 }
                 WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
                     ui.set_scale_factor(*scale_factor, pixels.device(), pixels.queue());
+                    relayout(&window, &mut pixels, &mut post_process, &ui);
                 }
 
                 // Mouse events
@@ -111,6 +117,9 @@ fn main() {
                             &mut game,
                             &mut ui,
                         );
+                        if input.virtual_keycode == Some(VirtualKeyCode::Key1) {
+                            relayout(&window, &mut pixels, &mut post_process, &ui);
+                        }
                     }
                 }
 
@@ -119,8 +128,10 @@ fn main() {
 
             Event::MainEventsCleared => {
                 // Update game state
-                game.handle_window_resize(&window, &mut pixels, &mut post_process);
-                game.place_queued_particles(&pixels);
+                if game.handle_window_resize(&window, ui.toolbar_visible()) {
+                    relayout(&window, &mut pixels, &mut post_process, &ui);
+                }
+                game.place_queued_particles(current_viewport(&window, &ui));
                 game.update();
 
                 // Prepare render
@@ -135,10 +146,6 @@ fn main() {
 
                 profile_scope!("render_gpu");
                 let _ = pixels.render_with(|encoder, surface_texture, context| {
-                    context
-                        .scaling_renderer
-                        .render(encoder, &post_process.texture1);
-
                     post_process.render(encoder, surface_texture);
 
                     ui.render(
@@ -162,6 +169,25 @@ fn main() {
 
         ui.handle_event(&window, &event);
     });
+}
+
+/// The size in physical pixels of the area above the toolbar.
+fn play_area_px(window: &Window, ui: &UI) -> (u32, u32) {
+    let size = window.inner_size();
+    let toolbar = toolbar_height_px(size.width, window.scale_factor(), ui.toolbar_visible());
+    play_area((size.width, size.height), toolbar)
+}
+
+/// Where the sandbox is drawn in the window, in physical pixels.
+fn current_viewport(window: &Window, ui: &UI) -> Rect {
+    sandbox_viewport(play_area_px(window, ui))
+}
+
+/// Resize the surface and the post-process textures to the current window and toolbar.
+fn relayout(window: &Window, pixels: &mut Pixels, post_process: &mut PostProcess, ui: &UI) {
+    let size = window.inner_size();
+    pixels.resize_surface(size.width, size.height);
+    post_process.resize(pixels.device(), play_area_px(window, ui));
 }
 
 fn handle_key_press(

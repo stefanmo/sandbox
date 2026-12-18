@@ -70,6 +70,10 @@ impl UI {
             .reload_font_texture(&mut self.imgui, device, queue);
     }
 
+    pub fn toolbar_visible(&self) -> bool {
+        self.should_display_ui
+    }
+
     pub fn toggle_display_ui(&mut self) {
         self.should_display_ui = !self.should_display_ui;
     }

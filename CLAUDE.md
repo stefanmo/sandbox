@@ -28,7 +28,9 @@ The winit event loop owns `Game`, `Pixels`, `PostProcess` and `UI`:
 
 1. `NewEvents`: add elapsed time to `game.frame_time`.
 2. `MainEventsCleared`: `game.handle_window_resize` → `game.place_queued_particles` → `game.update`.
-3. `RedrawRequested`: `sandbox.render` (CPU, into the `pixels` frame) → scaling pass → `PostProcess` → `UI`.
+3. `RedrawRequested`: `sandbox.render` (CPU, into the `pixels` frame) → `PostProcess` (scaling and bloom) → `UI`.
+
+The window is split into the play area and the toolbar strip below it (`layout.rs`, which also maps cursor positions to cells and snaps the window size). `relayout` in `main.rs` resizes the surface and the post-process textures; call it whenever the window size, scale factor or toolbar visibility changes.
 
 `Game` (`game.rs`) holds input state and runs a fixed timestep: `update` steps the sandbox once per 1/60 s of accumulated `frame_time`. All tick counters in particle state are therefore in 60ths of a second. Brush strokes are queued per `CursorMoved` and rasterized as Bresenham lines between consecutive cursor positions.
 
@@ -52,7 +54,7 @@ Invariants that are easy to break:
 
 - `Sandbox::render` composes each pixel on the CPU: `base_color` + temperature tint + noise shimmer + per-particle `color_offset`. The noise comes from a background thread over a bounded `flume` channel, and `render` blocks on `recv()`.
 - **The alpha channel is a material flag for the shader, not transparency**: `0` = glowing (bloom source), strictly between 0 and 255 = Glitch (RGB split), `255` = normal. This is why `PixelsBuilder` uses `BlendState::REPLACE`.
-- `PostProcess` runs four fullscreen passes over three surface-sized textures: copy glowing pixels (tex1→tex2), vertical blur (2→3), horizontal blur (3→2), final composite of tex1 + tex2 onto the surface. The UI then draws over the surface with `LoadOp::Load`. The textures and bind groups are rebuilt on every window resize.
+- `PostProcess` runs five fullscreen passes over three play-area-sized textures: scale the `pixels` texture into tex1 (nearest, integer scale, centred via the viewport; this replaces the `pixels` scaling renderer, which is not called), copy glowing pixels (tex1→tex2), vertical blur (2→3), horizontal blur (3→2), final composite of tex1 + tex2 into the top-left play area of the surface. The final pass clears the rest of the surface to the toolbar colour. The UI then draws over the surface with `LoadOp::Load`. The textures and bind groups are rebuilt by `relayout`.
 - `post_process.wgsl` is one module holding every entry point. Bindings 1 and 2 are declared twice with different types because the passes use different bind group layouts; keep the three layouts in `post_process.rs` in sync with it.
 - The surface format `Bgra8UnormSrgb` is hardcoded in both `post_process.rs` and `ui.rs`.
 - `post_process.wgsl` and `Inter-SemiBold.otf` live at the repo root and are embedded with `include_wgsl!`/`include_bytes!`.

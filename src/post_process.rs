@@ -1,5 +1,14 @@
+use crate::layout::sandbox_viewport;
 use pixels::wgpu::util::{BufferInitDescriptor, DeviceExt};
 use pixels::wgpu::*;
+
+/// The toolbar strip's background, as a linear colour for the sRGB surface (`#141414`).
+const TOOLBAR_BACKGROUND: Color = Color {
+    r: 0.00699,
+    g: 0.00699,
+    b: 0.00699,
+    a: 1.0,
+};
 
 pub struct PostProcess {
     pub texture1: TextureView,
@@ -14,6 +23,7 @@ pub struct PostProcess {
     bind_group_layout2: BindGroupLayout,
     bind_group_layout3: BindGroupLayout,
 
+    scale_pass: RenderPass,
     copy_glowing_pass: RenderPass,
     vertical_blur_pass: RenderPass,
     horizontal_blur_pass: RenderPass,
@@ -26,7 +36,10 @@ struct RenderPass {
 }
 
 impl PostProcess {
-    pub fn new(device: &Device, texture_width: u32, texture_height: u32) -> Self {
+    /// `pixels_texture` is the sandbox frame; everything else is sized to `play_area`.
+    pub fn new(device: &Device, pixels_texture: &Texture, play_area: (u32, u32)) -> Self {
+        let (texture_width, texture_height) = play_area;
+        let pixels_texture = pixels_texture.create_view(&TextureViewDescriptor::default());
         let sampler = device.create_sampler(&SamplerDescriptor {
             label: Some("post_process_sampler"),
             address_mode_u: AddressMode::ClampToEdge,
@@ -180,6 +193,25 @@ impl PostProcess {
                 multiview: None,
             })
         };
+        let scale_pipeline = create_pipeline(
+            "scale_main",
+            &pipeline_layout1,
+            "post_process_scale_pipeline",
+        );
+        let scale_bind_group = device.create_bind_group(&BindGroupDescriptor {
+            label: Some("post_process_scale_bind_group"),
+            layout: &bind_group_layout1,
+            entries: &[
+                BindGroupEntry {
+                    binding: 0,
+                    resource: BindingResource::Sampler(&sampler),
+                },
+                BindGroupEntry {
+                    binding: 1,
+                    resource: BindingResource::TextureView(&pixels_texture),
+                },
+            ],
+        });
         let copy_glowing_pipeline = create_pipeline(
             "copy_glowing_main",
             &pipeline_layout1,
@@ -214,6 +246,10 @@ impl PostProcess {
             bind_group_layout2,
             bind_group_layout3,
 
+            scale_pass: RenderPass {
+                pipeline: scale_pipeline,
+                bind_group: scale_bind_group,
+            },
             copy_glowing_pass: RenderPass {
                 pipeline: copy_glowing_pipeline,
                 bind_group: copy_glowing_bind_group,
@@ -233,7 +269,8 @@ impl PostProcess {
         }
     }
 
-    pub fn resize(&mut self, device: &Device, texture_width: u32, texture_height: u32) {
+    pub fn resize(&mut self, device: &Device, play_area: (u32, u32)) {
+        let (texture_width, texture_height) = play_area;
         let (
             [texture1, texture2, texture3],
             [copy_glowing_bind_group, vertical_blur_bind_group, horizontal_blur_bind_group, final_pass_bind_group],
@@ -257,44 +294,76 @@ impl PostProcess {
         self.final_pass.bind_group = final_pass_bind_group;
     }
 
+    /// Scale the sandbox frame into the play area, add bloom, and draw the result into the
+    /// top-left `play_area` of `render_texture`. The rest of it is cleared to the toolbar colour.
     pub fn render(&self, encoder: &mut CommandEncoder, render_texture: &TextureView) {
-        let mut create_pass = |pass_desc: &RenderPass, texture, label| {
-            let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
-                label: Some(label),
-                color_attachments: &[Some(RenderPassColorAttachment {
-                    view: texture,
-                    resolve_target: None,
-                    ops: Operations {
-                        load: LoadOp::Clear(Color::BLACK),
-                        store: true,
-                    },
-                })],
-                depth_stencil_attachment: None,
-            });
-            pass.set_pipeline(&pass_desc.pipeline);
-            pass.set_bind_group(0, &pass_desc.bind_group, &[]);
-            pass.set_scissor_rect(0, 0, self.texture_width, self.texture_height);
-            pass.draw(0..3, 0..1);
-        };
+        let full = (
+            0.0,
+            0.0,
+            self.texture_width as f32,
+            self.texture_height as f32,
+        );
+        let viewport = sandbox_viewport((self.texture_width, self.texture_height));
+        let sandbox = (
+            viewport.x as f32,
+            viewport.y as f32,
+            viewport.width as f32,
+            viewport.height as f32,
+        );
+        let mut create_pass =
+            |pass_desc: &RenderPass, texture, clear, (x, y, w, h): (f32, f32, f32, f32), label| {
+                let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
+                    label: Some(label),
+                    color_attachments: &[Some(RenderPassColorAttachment {
+                        view: texture,
+                        resolve_target: None,
+                        ops: Operations {
+                            load: LoadOp::Clear(clear),
+                            store: true,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                });
+                pass.set_pipeline(&pass_desc.pipeline);
+                pass.set_bind_group(0, &pass_desc.bind_group, &[]);
+                pass.set_viewport(x, y, w, h, 0.0, 1.0);
+                pass.set_scissor_rect(x as u32, y as u32, w as u32, h as u32);
+                pass.draw(0..3, 0..1);
+            };
 
+        create_pass(
+            &self.scale_pass,
+            &self.texture1,
+            Color::BLACK,
+            sandbox,
+            "post_process_scale_render_pass",
+        );
         create_pass(
             &self.copy_glowing_pass,
             &self.texture2,
+            Color::BLACK,
+            full,
             "post_process_copy_glowing_render_pass",
         );
         create_pass(
             &self.vertical_blur_pass,
             &self.texture3,
+            Color::BLACK,
+            full,
             "post_process_vertical_blur_render_pass",
         );
         create_pass(
             &self.horizontal_blur_pass,
             &self.texture2,
+            Color::BLACK,
+            full,
             "post_process_horizontal_blur_render_pass",
         );
         create_pass(
             &self.final_pass,
-            &render_texture,
+            render_texture,
+            TOOLBAR_BACKGROUND,
+            full,
             "post_process_final_pass_render_pass",
         );
     }
