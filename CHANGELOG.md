@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.4.0](https://github.com/stefanmo/sandbox/compare/v1.3.0...v1.4.0) - 2026-12-18
+
+### Fixed
+
+- show the game window on current Linux desktops ([#3](https://github.com/stefanmo/sandbox/pull/3))
+
 ### Misc
 * Improve Glitch graphics
 
