@@ -208,7 +208,7 @@ fn handle_key_press(
             };
             window.set_fullscreen(fullscreen);
         }
-        Some(VirtualKeyCode::Back) => game.sandbox.empty_out(),
+        Some(VirtualKeyCode::Back) => ui.request_empty_sandbox(),
         Some(VirtualKeyCode::Space) => game.is_paused = !game.is_paused,
         Some(VirtualKeyCode::Period) if game.is_paused => {
             game.should_update_once = true;

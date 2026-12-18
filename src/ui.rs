@@ -23,6 +23,8 @@ pub struct UI {
     should_display_profiler: bool,
 
     was_paused_before_popup: bool,
+    empty_requested: bool,
+    empty_popup_open: bool,
     profiler_ui: ProfilerUi,
 }
 
@@ -57,6 +59,8 @@ impl UI {
             should_display_profiler: false,
 
             was_paused_before_popup: false,
+            empty_requested: false,
+            empty_popup_open: false,
             profiler_ui: ProfilerUi::default(),
         }
     }
@@ -75,6 +79,11 @@ impl UI {
 
     pub fn toolbar_visible(&self) -> bool {
         self.should_display_ui
+    }
+
+    /// Ask to empty the sandbox: the confirmation popup opens on the next frame.
+    pub fn request_empty_sandbox(&mut self) {
+        self.empty_requested = true;
     }
 
     pub fn toggle_display_ui(&mut self) {
@@ -173,7 +182,7 @@ impl UI {
         if self.should_display_ui {
             let layout = toolbar_layout(window_size.width, TOOL_COUNT);
             toolbar_height = layout.height;
-            let was_paused_before_popup = &mut self.was_paused_before_popup;
+            let empty_requested = &mut self.empty_requested;
             ImWindow::new("toolbar_window")
                 .position([0.0, window_size.height - layout.height], Condition::Always)
                 .size([window_size.width, layout.height], Condition::Always)
@@ -215,34 +224,8 @@ impl UI {
                     }
                     ui.set_cursor_pos([x + 104.0, y + 52.0]);
                     if ui.button_with_size("Empty (Bksp)", [96.0, 30.0]) {
-                        *was_paused_before_popup = *game_paused;
-                        *game_paused = true;
-                        ui.open_popup("empty_sandbox_popup");
+                        *empty_requested = true;
                     }
-                    // Draw the empty sandbox popup
-                    style2.clear();
-                    ui.popup_modal("empty_sandbox_popup")
-                        .title_bar(false)
-                        .movable(false)
-                        .resizable(false)
-                        .build(&ui, || {
-                            ui.text("Empty Sandbox?");
-                            if ui.button_with_size("Yes", [60.0, 30.0]) {
-                                sandbox.empty_out();
-                                ui.close_current_popup();
-                                *game_paused = *was_paused_before_popup;
-                            }
-                            ui.same_line();
-                            if ui.button_with_size("No", [60.0, 30.0]) {
-                                ui.close_current_popup();
-                                *game_paused = *was_paused_before_popup;
-                            }
-                        });
-                    style2 = vec![
-                        ui.push_style_var(StyleVar::FrameRounding(4.0)),
-                        ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0])),
-                        ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0])),
-                    ];
                 });
         }
 
@@ -259,6 +242,42 @@ impl UI {
                 .no_inputs()
                 .build(&ui, || ui.text(format!("FPS: {:.0}", ui.io().framerate)));
         }
+
+        // Draw the empty sandbox popup, asked for by the toolbar button or Backspace. It lives
+        // outside the toolbar so that it also works while the toolbar is hidden.
+        style2.clear();
+        if self.empty_requested {
+            self.empty_requested = false;
+            if start_empty_confirmation(
+                self.empty_popup_open,
+                game_paused,
+                &mut self.was_paused_before_popup,
+            ) {
+                self.empty_popup_open = true;
+                ui.open_popup("empty_sandbox_popup");
+            }
+        }
+        let was_paused_before_popup = self.was_paused_before_popup;
+        let empty_popup_open = &mut self.empty_popup_open;
+        ui.popup_modal("empty_sandbox_popup")
+            .title_bar(false)
+            .movable(false)
+            .resizable(false)
+            .build(&ui, || {
+                ui.text("Empty Sandbox?");
+                if ui.button_with_size("Yes", [60.0, 30.0]) {
+                    sandbox.empty_out();
+                    ui.close_current_popup();
+                    *game_paused = was_paused_before_popup;
+                    *empty_popup_open = false;
+                }
+                ui.same_line();
+                if ui.button_with_size("No", [60.0, 30.0]) {
+                    ui.close_current_popup();
+                    *game_paused = was_paused_before_popup;
+                    *empty_popup_open = false;
+                }
+            });
 
         for style in style1 {
             style.pop();
@@ -304,6 +323,22 @@ impl UI {
     }
 }
 
+/// Start asking whether to empty the sandbox: pause the game and remember whether it was
+/// paused before. Returns whether the popup should be opened; a request while it is already
+/// open changes nothing, so the state from before the first request is kept.
+fn start_empty_confirmation(
+    popup_open: bool,
+    game_paused: &mut bool,
+    was_paused_before_popup: &mut bool,
+) -> bool {
+    if popup_open {
+        return false;
+    }
+    *was_paused_before_popup = *game_paused;
+    *game_paused = true;
+    true
+}
+
 pub fn ptype_ui_color(ptype: Option<ParticleType>) -> [u8; 3] {
     match ptype {
         None => [26, 26, 26],
@@ -325,5 +360,51 @@ pub fn ptype_ui_color(ptype: Option<ParticleType>) -> [u8; 3] {
         Some(ParticleType::Mirror) => [78, 216, 131],
         Some(ParticleType::Steam) => unreachable!(),
         Some(ParticleType::Glitch) => [89, 96, 90],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_request_pauses_and_remembers_running_game() {
+        let (mut paused, mut was_paused) = (false, false);
+        assert!(start_empty_confirmation(
+            false,
+            &mut paused,
+            &mut was_paused
+        ));
+        assert!(paused);
+        assert!(!was_paused);
+    }
+
+    #[test]
+    fn empty_request_remembers_paused_game() {
+        let (mut paused, mut was_paused) = (true, false);
+        assert!(start_empty_confirmation(
+            false,
+            &mut paused,
+            &mut was_paused
+        ));
+        assert!(paused);
+        assert!(was_paused);
+    }
+
+    #[test]
+    fn second_request_while_open_keeps_original_pause_state() {
+        let (mut paused, mut was_paused) = (false, false);
+        assert!(start_empty_confirmation(
+            false,
+            &mut paused,
+            &mut was_paused
+        ));
+        assert!(!start_empty_confirmation(
+            true,
+            &mut paused,
+            &mut was_paused
+        ));
+        assert!(paused);
+        assert!(!was_paused);
     }
 }
