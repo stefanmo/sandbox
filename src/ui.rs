@@ -1,8 +1,8 @@
+use crate::imgui_platform::ImguiPlatform;
 use crate::particle::ParticleType;
 use crate::sandbox::Sandbox;
 use imgui::{Condition, Context, FontSource, Slider, StyleColor, StyleVar, Window as ImWindow};
 use imgui_wgpu::{Renderer, RendererConfig};
-use imgui_winit_support::{HiDpiMode, WinitPlatform};
 use pixels::wgpu::*;
 use puffin::GlobalProfiler;
 use puffin_imgui::ProfilerUi;
@@ -12,7 +12,7 @@ use winit::window::Window;
 
 pub struct UI {
     imgui: Context,
-    imgui_platform: WinitPlatform,
+    imgui_platform: ImguiPlatform,
     imgui_renderer: Renderer,
 
     should_display_ui: bool,
@@ -26,12 +26,11 @@ pub struct UI {
 impl UI {
     pub fn new(window: &Window, device: &Device, queue: &Queue) -> Self {
         let mut imgui = Context::create();
-        let mut imgui_platform = WinitPlatform::init(&mut imgui);
-        imgui_platform.attach_window(imgui.io_mut(), window, HiDpiMode::Default);
-        imgui.io_mut().font_global_scale = (1.0 / imgui_platform.hidpi_factor()) as f32;
+        let imgui_platform = ImguiPlatform::new(&mut imgui, window);
+        imgui.io_mut().font_global_scale = (1.0 / imgui_platform.scale_factor()) as f32;
         imgui.fonts().add_font(&[FontSource::TtfData {
             data: include_bytes!("../Inter-SemiBold.otf"),
-            size_pixels: (16.0 * imgui_platform.hidpi_factor()) as f32,
+            size_pixels: (16.0 * imgui_platform.scale_factor()) as f32,
             config: None,
         }]);
         imgui.set_ini_filename(None);
@@ -332,6 +331,12 @@ impl UI {
 
         // Render
         self.imgui_platform.prepare_render(&ui, window);
+        let draw_data = ui.render();
+        // imgui builds a slice from a null pointer when there is nothing to draw, such as on the
+        // first frame, which panics in debug builds
+        if draw_data.draw_lists_count() == 0 {
+            return;
+        }
         let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
             label: Some("ui_render_pass"),
             color_attachments: &[Some(RenderPassColorAttachment {
@@ -345,7 +350,7 @@ impl UI {
             depth_stencil_attachment: None,
         });
         self.imgui_renderer
-            .render(ui.render(), queue, device, &mut pass)
+            .render(draw_data, queue, device, &mut pass)
             .expect("Failed to render UI");
     }
 

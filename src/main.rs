@@ -1,6 +1,7 @@
 mod behavior;
 mod game;
 mod heap_array;
+mod imgui_platform;
 mod particle;
 mod post_process;
 mod sandbox;
