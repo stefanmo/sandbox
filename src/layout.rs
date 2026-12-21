@@ -192,10 +192,10 @@ mod tests {
         assert_eq!(
             sandbox_viewport((1000, 700)),
             Rect {
-                x: 20,
-                y: 80,
-                width: 960,
-                height: 540
+                x: 0,
+                y: 68,
+                width: 1000,
+                height: 563
             }
         );
     }
@@ -221,8 +221,8 @@ mod tests {
             width: 960,
             height: 540,
         };
-        assert_eq!(window_to_cell((25.0, 85.0), v), (2, 2));
-        assert_eq!(window_to_cell((979.0, 619.0), v), (479, 269));
+        assert_eq!(window_to_cell((25.0, 85.0), v), (7, 7));
+        assert_eq!(window_to_cell((979.0, 619.0), v), (1438, 808));
     }
 
     #[test]
@@ -234,8 +234,8 @@ mod tests {
             height: 540,
         };
         assert_eq!(window_to_cell((0.0, 0.0), v), (0, 0));
-        assert_eq!(window_to_cell((-50.0, 5000.0), v), (0, 269));
-        assert_eq!(window_to_cell((5000.0, 700.0), v), (479, 269));
+        assert_eq!(window_to_cell((-50.0, 5000.0), v), (0, 809));
+        assert_eq!(window_to_cell((5000.0, 700.0), v), (1439, 809));
     }
 
     #[test]
@@ -250,7 +250,7 @@ mod tests {
     fn snaps_play_area_and_adds_toolbar() {
         assert_eq!(snap_window_size((1445, 925), 1.0, true), Some((1440, 918)));
         assert_eq!(snap_window_size((1440, 918), 1.0, true), None);
-        assert_eq!(snap_window_size((1700, 918), 1.0, true), None);
+        assert_eq!(snap_window_size((1800, 918), 1.0, true), None);
         assert_eq!(snap_window_size((1445, 815), 1.0, false), Some((1440, 810)));
     }
 }

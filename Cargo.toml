@@ -21,6 +21,7 @@ flume = { version = "0.10", default-features = false }
 puffin = "0.13"
 puffin-imgui = "0.17"
 bytemuck = "1.12"
+rayon = "1"
 
 [profile.dev]
 opt-level = 3

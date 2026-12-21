@@ -6,6 +6,10 @@ use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::window::Window;
 
 const TARGET_TIME_PER_UPDATE: Duration = Duration::from_nanos(16666670);
+/// Sandbox ticks per update. A particle moves at most about one cell per tick, so this sets
+/// how fast things move on screen. It also speeds up every timer kept in ticks (Fire burning
+/// out, Unstable's fuse, ...).
+const TICKS_PER_UPDATE: usize = 3;
 
 pub struct Game {
     pub sandbox: Sandbox,
@@ -54,7 +58,9 @@ impl Game {
         while self.frame_time >= TARGET_TIME_PER_UPDATE {
             if !self.is_paused || self.should_update_once {
                 self.should_update_once = false;
-                self.sandbox.update();
+                for _ in 0..TICKS_PER_UPDATE {
+                    self.sandbox.update();
+                }
             }
             self.frame_time -= TARGET_TIME_PER_UPDATE;
         }

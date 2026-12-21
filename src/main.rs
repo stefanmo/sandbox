@@ -27,6 +27,16 @@ use winit::event_loop::{ControlFlow, EventLoop};
 use winit::window::{Fullscreen, Window, WindowBuilder};
 
 fn main() {
+    // Leave half the CPU threads free, so the simulation does not starve the rest of the
+    // system (drivers in particular). RAYON_NUM_THREADS overrides this.
+    if std::env::var_os("RAYON_NUM_THREADS").is_none() {
+        let threads = std::thread::available_parallelism().map_or(1, |n| (n.get() / 2).max(1));
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .build_global()
+            .expect("Failed to set up the simulation thread pool");
+    }
+
     // Setup game
     let mut game = Game::new();
     let mut last_update = Instant::now();
@@ -36,12 +46,12 @@ fn main() {
     let window = WindowBuilder::new()
         .with_title("Sandbox")
         .with_inner_size(LogicalSize::new(
-            (SANDBOX_WIDTH * 3) as f64,
-            (SANDBOX_HEIGHT * 3) as f64 + toolbar_layout(1440.0, TOOL_COUNT).height as f64,
+            SANDBOX_WIDTH as f64,
+            SANDBOX_HEIGHT as f64 + toolbar_layout(1440.0, TOOL_COUNT).height as f64,
         ))
         .with_min_inner_size(LogicalSize::new(
-            SANDBOX_WIDTH as f64,
-            SANDBOX_HEIGHT as f64 + toolbar_layout(SANDBOX_WIDTH as f32, TOOL_COUNT).height as f64,
+            480.0,
+            270.0 + toolbar_layout(480.0, TOOL_COUNT).height as f64,
         ))
         .build(&event_loop)
         .expect("Failed to create a window");

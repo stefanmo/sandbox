@@ -1,5 +1,5 @@
 use crate::behavior::*;
-use crate::sandbox::Sandbox;
+use crate::sandbox::Strip;
 use rand::distributions::{Distribution, Standard};
 use rand::Rng;
 use rand_pcg::Pcg64;
@@ -131,19 +131,13 @@ impl Particle {
         }
     }
 
-    pub fn move_particle(&self, sandbox: &mut Sandbox, x: usize, y: usize) -> (usize, usize) {
+    pub fn move_particle(&self, sandbox: &mut Strip, x: usize, y: usize) -> (usize, usize) {
         let mut new_position = (x, y);
         match self.ptype {
-            ParticleType::Sand => {
-                if self.extra_data1 == 0 {
-                    new_position = move_powder(sandbox, x, y);
-                } else if self.extra_data1 == 1 {
-                    new_position = move_solid(sandbox, x, y);
-                }
-            }
+            ParticleType::Sand => new_position = move_sand(sandbox, x, y),
             ParticleType::Water => {
                 if self.temperature > -80 {
-                    new_position = move_liquid(sandbox, x, y);
+                    new_position = move_water(sandbox, x, y);
                 } else {
                     new_position = move_solid(sandbox, x, y);
                 }
@@ -178,7 +172,7 @@ impl Particle {
         new_position
     }
 
-    pub fn update(&self, sandbox: &mut Sandbox, x: usize, y: usize) {
+    pub fn update(&self, sandbox: &mut Strip, x: usize, y: usize) {
         match self.ptype {
             ParticleType::Sand => update_sand(sandbox, x, y),
             ParticleType::Water => update_water(sandbox, x, y),
