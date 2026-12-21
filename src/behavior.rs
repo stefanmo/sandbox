@@ -1,5 +1,5 @@
 use crate::particle::{Particle, ParticleType};
-use crate::sandbox::{Sandbox, SANDBOX_HEIGHT, SANDBOX_WIDTH};
+use crate::sandbox::{Strip, MAX_REACH, SANDBOX_HEIGHT, SANDBOX_WIDTH};
 use rand::seq::SliceRandom;
 use rand::Rng;
 use std::ptr;
@@ -7,7 +7,7 @@ use std::ptr;
 /// Returns a random available neighbor of (x, y) if any.
 /// Searches x-1 and x+1 at a y-coordinate of y + y_offset
 fn rand_available_neighbor(
-    sandbox: &mut Sandbox,
+    sandbox: &mut Strip,
     x: usize,
     y: usize,
     y_offset: isize,
@@ -34,7 +34,7 @@ fn rand_available_neighbor(
     }
 }
 
-pub fn move_solid(sandbox: &mut Sandbox, x: usize, y: usize) -> (usize, usize) {
+pub fn move_solid(sandbox: &mut Strip, x: usize, y: usize) -> (usize, usize) {
     // Move 1 down if able
     if y != SANDBOX_HEIGHT - 1 {
         if sandbox[x][y + 1].is_none() {
@@ -45,7 +45,7 @@ pub fn move_solid(sandbox: &mut Sandbox, x: usize, y: usize) -> (usize, usize) {
     (x, y)
 }
 
-pub fn move_powder(sandbox: &mut Sandbox, x: usize, y: usize) -> (usize, usize) {
+pub fn move_powder(sandbox: &mut Strip, x: usize, y: usize) -> (usize, usize) {
     if y != SANDBOX_HEIGHT - 1 {
         // Move 1 down if able
         if sandbox[x][y + 1].is_none() {
@@ -62,7 +62,11 @@ pub fn move_powder(sandbox: &mut Sandbox, x: usize, y: usize) -> (usize, usize) 
     (x, y)
 }
 
-pub fn move_liquid(sandbox: &mut Sandbox, x: usize, y: usize) -> (usize, usize) {
+/// How many cells a liquid can slide sideways in one tick. Must not exceed
+/// `sandbox::MAX_REACH`.
+pub const LIQUID_SPREAD: usize = 5;
+
+pub fn move_liquid(sandbox: &mut Strip, x: usize, y: usize) -> (usize, usize) {
     if y != SANDBOX_HEIGHT - 1 {
         // Move 1 down if able
         if sandbox[x][y + 1].is_none() {
@@ -75,15 +79,99 @@ pub fn move_liquid(sandbox: &mut Sandbox, x: usize, y: usize) -> (usize, usize) 
             return (new_x, new_y);
         }
     }
-    // Else, move randomly left or right if able
-    if let Some((new_x, new_y)) = rand_available_neighbor(sandbox, x, y, 0) {
+    // Else, move randomly left or right if able, sliding up to LIQUID_SPREAD cells
+    if let Some((mut new_x, new_y)) = rand_available_neighbor(sandbox, x, y, 0) {
+        let step = new_x as isize - x as isize;
+        for _ in 1..LIQUID_SPREAD {
+            // Stop above a gap, so the liquid pours over ledges instead of across them
+            if y != SANDBOX_HEIGHT - 1 && sandbox[new_x][y + 1].is_none() {
+                break;
+            }
+            let next_x = new_x as isize + step;
+            if !(0..SANDBOX_WIDTH as isize).contains(&next_x)
+                || sandbox[next_x as usize][y].is_some()
+            {
+                break;
+            }
+            new_x = next_x as usize;
+        }
         sandbox[new_x][new_y] = sandbox[x][y].take();
         return (new_x, new_y);
     }
     (x, y)
 }
 
-pub fn move_gas(sandbox: &mut Sandbox, x: usize, y: usize) -> (usize, usize) {
+/// Chance, per cell of drop, that Water flowing sideways off a Sand column carries the
+/// top grain down to the lower neighbouring column.
+const SAND_CARRY_CHANCE_PER_CELL: f64 = 0.02;
+
+/// The drop, in cells, beyond which the carry chance stops growing.
+const MAX_CARRY_DROP: usize = 8;
+
+pub fn move_water(sandbox: &mut Strip, x: usize, y: usize) -> (usize, usize) {
+    let (new_x, new_y) = move_liquid(sandbox, x, y);
+
+    // When flowing sideways off the top of a Sand column, sometimes carry its top grain
+    // one column along, but only downhill: the taller the column stands above its
+    // neighbour in the direction of flow, the likelier. This wears peaks down and fills
+    // hollows, so flowing Water smooths a Sand bed. A grain is never lifted.
+    if new_y == y && new_x != x && y != SANDBOX_HEIGHT - 1 {
+        let below = sandbox[x][y + 1].map(|p| p.ptype);
+        if below == Some(ParticleType::Sand) {
+            let next_x = if new_x > x { x + 1 } else { x - 1 };
+            // How far the neighbouring column's surface lies below the grain: count the
+            // Water or empty cells beneath the grain's row
+            let drop = (y + 1..SANDBOX_HEIGHT)
+                .take(MAX_CARRY_DROP)
+                .take_while(|&y2| {
+                    sandbox[next_x][y2].map_or(true, |p| p.ptype == ParticleType::Water)
+                })
+                .count();
+            if drop > 0
+                && sandbox
+                    .rng
+                    .gen_bool(drop as f64 * SAND_CARRY_CHANCE_PER_CELL)
+            {
+                // Swap the grain with the Water or empty cell beside it; from there it
+                // falls, or sinks through Water, onto the lower column
+                unsafe { ptr::swap(&mut sandbox[x][y + 1], &mut sandbox[next_x][y + 1]) }
+            }
+        }
+    }
+    (new_x, new_y)
+}
+
+/// Chance per tick that Sand sinks one cell through the water below it.
+const SAND_SINK_CHANCE: f64 = 0.5;
+
+pub fn move_sand(sandbox: &mut Strip, x: usize, y: usize) -> (usize, usize) {
+    // Dry Sand piles like a powder, wet Sand clumps and only falls straight down
+    let new_position = if sandbox[x][y].unwrap().extra_data1 == 0 {
+        move_powder(sandbox, x, y)
+    } else {
+        move_solid(sandbox, x, y)
+    };
+    if new_position != (x, y) {
+        return new_position;
+    }
+
+    // Else sink through liquid Water below, swapping places with it. The Water then sits
+    // above the Sand, where update_water soaks it into the Sand if the Sand is dry.
+    if y != SANDBOX_HEIGHT - 1 {
+        if let Some(below) = sandbox[x][y + 1] {
+            if below.ptype == ParticleType::Water
+                && below.temperature > -80
+                && sandbox.rng.gen_bool(SAND_SINK_CHANCE)
+            {
+                unsafe { ptr::swap(&mut sandbox[x][y], &mut sandbox[x][y + 1]) }
+                return (x, y + 1);
+            }
+        }
+    }
+    (x, y)
+}
+
+pub fn move_gas(sandbox: &mut Strip, x: usize, y: usize) -> (usize, usize) {
     if y != 0 && sandbox.rng.gen_bool(0.5) {
         // Move 1 up if able
         if sandbox[x][y - 1].is_none() {
@@ -104,9 +192,10 @@ pub fn move_gas(sandbox: &mut Sandbox, x: usize, y: usize) -> (usize, usize) {
     (x, y)
 }
 
-pub fn move_electricity(sandbox: &mut Sandbox, x: usize, y: usize) -> (usize, usize) {
-    // Try switching with an adjacent water particle in the last direction moved
-    if sandbox[x][y].unwrap().extra_data2 != 0 {
+pub fn move_electricity(sandbox: &mut Strip, x: usize, y: usize) -> (usize, usize) {
+    // Try switching with an adjacent water particle in the last direction moved.
+    // A negative extra_data2 marks the particle for deletion, not a move countdown.
+    if sandbox[x][y].unwrap().extra_data2 > 0 {
         sandbox[x][y].as_mut().unwrap().extra_data2 -= 1;
         let offset = match sandbox[x][y].unwrap().extra_data1 {
             0 => (1, 0),
@@ -184,7 +273,7 @@ pub fn move_electricity(sandbox: &mut Sandbox, x: usize, y: usize) -> (usize, us
     (x, y)
 }
 
-pub fn move_life(sandbox: &mut Sandbox, x: usize, y: usize) -> (usize, usize) {
+pub fn move_life(sandbox: &mut Strip, x: usize, y: usize) -> (usize, usize) {
     // Fall down if able
     if y != SANDBOX_HEIGHT - 1 {
         if sandbox[x][y + 1].is_none() {
@@ -245,7 +334,7 @@ pub fn move_life(sandbox: &mut Sandbox, x: usize, y: usize) -> (usize, usize) {
     (x, y)
 }
 
-pub fn move_super_life(sandbox: &mut Sandbox, mut x: usize, mut y: usize) -> (usize, usize) {
+pub fn move_super_life(sandbox: &mut Strip, mut x: usize, mut y: usize) -> (usize, usize) {
     // Switch with an adjacent Life particle
     let mut swapped = false;
     if !swapped && y != SANDBOX_HEIGHT - 1 {
@@ -294,7 +383,7 @@ pub fn move_super_life(sandbox: &mut Sandbox, mut x: usize, mut y: usize) -> (us
     (x, y)
 }
 
-pub fn move_fire(sandbox: &mut Sandbox, x: usize, y: usize) -> (usize, usize) {
+pub fn move_fire(sandbox: &mut Strip, x: usize, y: usize) -> (usize, usize) {
     let new_position = move_gas(sandbox, x, y);
     let extra_data2 = &mut sandbox[new_position.0][new_position.1]
         .as_mut()
@@ -308,7 +397,7 @@ pub fn move_fire(sandbox: &mut Sandbox, x: usize, y: usize) -> (usize, usize) {
     new_position
 }
 
-pub fn update_sand(sandbox: &mut Sandbox, x: usize, y: usize) {
+pub fn update_sand(sandbox: &mut Strip, x: usize, y: usize) {
     // When wet and temperature >= 30, dry out
     if sandbox[x][y].unwrap().extra_data1 == 1 && sandbox[x][y].unwrap().temperature >= 30 {
         sandbox[x][y].as_mut().unwrap().extra_data1 = 0;
@@ -320,7 +409,14 @@ pub fn update_sand(sandbox: &mut Sandbox, x: usize, y: usize) {
     }
 }
 
-pub fn update_water(sandbox: &mut Sandbox, x: usize, y: usize) {
+/// Chance per tick that Water soaks into dry Sand directly below it.
+const WETTING_CHANCE: f64 = 0.1;
+
+/// How much longer, on average, each further cell of depth takes to soak: the chance of
+/// wetting dry Sand d cells below the Water is `WETTING_CHANCE / WETTING_SLOWDOWN^(d - 1)`.
+const WETTING_SLOWDOWN: f64 = 1.5;
+
+pub fn update_water(sandbox: &mut Strip, x: usize, y: usize) {
     if sandbox[x][y].unwrap().temperature >= 100 {
         let t = (sandbox[x][y].unwrap().temperature as f64 / 150.0).clamp(0.0, 1.0);
         let chance = (1.0 - t) * 0.3 + t * 0.7;
@@ -330,24 +426,46 @@ pub fn update_water(sandbox: &mut Sandbox, x: usize, y: usize) {
         }
     }
 
-    // Find the first dry Sand below, delete this particle, and turn the Sand wet.
-    let mut y2 = y + 1;
-    while y2 < SANDBOX_HEIGHT {
-        match &sandbox[x][y2] {
-            Some(particle) if particle.ptype == ParticleType::Sand => {
-                if particle.extra_data1 == 0 {
-                    sandbox[x][y] = None;
-                    sandbox[x][y2].as_mut().unwrap().extra_data1 = 1;
-                    return;
-                }
+    // Seep down through Sand, one row at a time, to a random Sand cell below, below-left or
+    // below-right. At the first dry Sand, maybe delete this particle and turn the Sand
+    // wet. Over many drops this spreads the wetness in a cone. The chance shrinks
+    // exponentially with depth, so the longer Water stands on Sand the deeper it soaks,
+    // each cell taking longer than the last.
+    let (mut x2, mut y2) = (x, y);
+    while y2 + 1 < SANDBOX_HEIGHT {
+        let is_sand = |sandbox: &Strip, x: usize| {
+            sandbox[x][y2 + 1].map(|p| p.ptype) == Some(ParticleType::Sand)
+        };
+        let mut options = [0; 3];
+        let mut count = 0;
+        for candidate in [x2.wrapping_sub(1), x2, x2 + 1] {
+            // Stay within MAX_REACH columns of the Water, or Strip panics
+            if candidate < SANDBOX_WIDTH
+                && candidate.abs_diff(x) <= MAX_REACH
+                && is_sand(sandbox, candidate)
+            {
+                options[count] = candidate;
+                count += 1;
             }
-            _ => return,
         }
+        if count == 0 {
+            return;
+        }
+        x2 = options[sandbox.rng.gen_range(0..count)];
         y2 += 1;
+        if sandbox[x2][y2].unwrap().extra_data1 == 0 {
+            let depth = (y2 - y) as i32;
+            let chance = WETTING_CHANCE / WETTING_SLOWDOWN.powi(depth - 1);
+            if sandbox.rng.gen_bool(chance) {
+                sandbox[x][y] = None;
+                sandbox[x2][y2].as_mut().unwrap().extra_data1 = 1;
+            }
+            return;
+        }
     }
 }
 
-pub fn update_acid(sandbox: &mut Sandbox, x: usize, y: usize) {
+pub fn update_acid(sandbox: &mut Strip, x: usize, y: usize) {
     if y != SANDBOX_HEIGHT - 1 {
         if let Some(particle) = &sandbox[x][y + 1] {
             if particle.dissolved_by_acid() {
@@ -458,7 +576,7 @@ pub fn update_acid(sandbox: &mut Sandbox, x: usize, y: usize) {
     }
 }
 
-pub fn update_replicator(sandbox: &mut Sandbox, x: usize, y: usize) {
+pub fn update_replicator(sandbox: &mut Strip, x: usize, y: usize) {
     sandbox[x][y].as_mut().unwrap().extra_data1 = 0;
     if y < SANDBOX_HEIGHT - 2 {
         if let Some(particle) = sandbox[x][y + 1] {
@@ -510,7 +628,7 @@ pub fn update_replicator(sandbox: &mut Sandbox, x: usize, y: usize) {
     }
 }
 
-pub fn update_plant(sandbox: &mut Sandbox, x: usize, y: usize) {
+pub fn update_plant(sandbox: &mut Strip, x: usize, y: usize) {
     // If temperature > 100, turn into Fire
     if sandbox[x][y].unwrap().temperature > 100 {
         sandbox[x][y].as_mut().unwrap().ptype = ParticleType::Fire;
@@ -554,7 +672,7 @@ pub fn update_plant(sandbox: &mut Sandbox, x: usize, y: usize) {
 }
 
 // Check if temperature >= 0, and if so, wait 1/3rd of a second, and then delete itself and freeze around it
-pub fn update_cryotheum(sandbox: &mut Sandbox, x: usize, y: usize) {
+pub fn update_cryotheum(sandbox: &mut Strip, x: usize, y: usize) {
     if sandbox[x][y].unwrap().temperature >= 0 && sandbox[x][y].unwrap().extra_data1 == 0 {
         sandbox[x][y].as_mut().unwrap().extra_data1 = 21;
         return;
@@ -588,7 +706,7 @@ pub fn update_cryotheum(sandbox: &mut Sandbox, x: usize, y: usize) {
     }
 }
 
-pub fn update_unstable(sandbox: &mut Sandbox, x: usize, y: usize) {
+pub fn update_unstable(sandbox: &mut Strip, x: usize, y: usize) {
     // Increase temperature by 10 every half a second
     let mut particle = sandbox[x][y].as_mut().unwrap();
     if particle.extra_data1 == 30 {
@@ -619,14 +737,15 @@ pub fn update_unstable(sandbox: &mut Sandbox, x: usize, y: usize) {
     }
 }
 
-pub fn update_electricity(sandbox: &mut Sandbox, x: usize, y: usize) {
-    // If this particle was unable able to move, delete it
-    if sandbox[x][y].unwrap().extra_data2 == -1 {
+pub fn update_electricity(sandbox: &mut Strip, x: usize, y: usize) {
+    // If this particle was unable able to move, delete it. Check for any negative value:
+    // a Replicator can copy a marked particle into a cell already updated this tick.
+    if sandbox[x][y].unwrap().extra_data2 < 0 {
         sandbox[x][y] = None;
     }
 }
 
-pub fn update_life(sandbox: &mut Sandbox, x: usize, y: usize) {
+pub fn update_life(sandbox: &mut Strip, x: usize, y: usize) {
     // When temperature less than -50, or greater than 50, this particle dies
     let mut particle = sandbox[x][y].as_mut().unwrap();
     if particle.temperature < -50 || particle.temperature > 50 {
@@ -712,14 +831,14 @@ pub fn update_life(sandbox: &mut Sandbox, x: usize, y: usize) {
     }
 }
 
-pub fn update_blood(sandbox: &mut Sandbox, x: usize, y: usize) {
+pub fn update_blood(sandbox: &mut Strip, x: usize, y: usize) {
     // Evaporate above a certain temperature
     if sandbox[x][y].unwrap().temperature >= 137 {
         sandbox[x][y] = None;
     }
 }
 
-pub fn update_smoke(sandbox: &mut Sandbox, x: usize, y: usize) {
+pub fn update_smoke(sandbox: &mut Strip, x: usize, y: usize) {
     let mut particle = sandbox[x][y].as_mut().unwrap();
     if particle.extra_data1 == 0 {
         particle.extra_data2 -= 1;
@@ -731,7 +850,7 @@ pub fn update_smoke(sandbox: &mut Sandbox, x: usize, y: usize) {
     }
 }
 
-pub fn update_fire(sandbox: &mut Sandbox, x: usize, y: usize) {
+pub fn update_fire(sandbox: &mut Strip, x: usize, y: usize) {
     // When this particle hasn't moved for more than a second or temperature < 40, delete it
     if sandbox[x][y].unwrap().extra_data2 > 60 || sandbox[x][y].unwrap().temperature < 40 {
         sandbox[x][y] = None;
@@ -772,7 +891,7 @@ pub fn update_fire(sandbox: &mut Sandbox, x: usize, y: usize) {
     }
 }
 
-pub fn update_mirror(sandbox: &mut Sandbox, x: usize, y: usize) {
+pub fn update_mirror(sandbox: &mut Strip, x: usize, y: usize) {
     // Update the frame counter
     let extra_data1 = &mut sandbox[x][y].as_mut().unwrap().extra_data1;
     *extra_data1 += 1;
@@ -799,13 +918,13 @@ pub fn update_mirror(sandbox: &mut Sandbox, x: usize, y: usize) {
     }
 }
 
-pub fn update_steam(sandbox: &mut Sandbox, x: usize, y: usize) {
+pub fn update_steam(sandbox: &mut Strip, x: usize, y: usize) {
     if sandbox[x][y].unwrap().temperature < 100 {
         sandbox[x][y].as_mut().unwrap().ptype = ParticleType::Water;
     }
 }
 
-pub fn update_glitch(sandbox: &mut Sandbox, x: usize, y: usize) {
+pub fn update_glitch(sandbox: &mut Strip, x: usize, y: usize) {
     // Convert adjacent other particle types to a random type
     if y != SANDBOX_HEIGHT - 1 {
         if sandbox[x][y + 1].is_some() {
