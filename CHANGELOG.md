@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.5.0](https://github.com/stefanmo/sandbox/compare/v1.4.0...v1.5.0) - 2026-12-21
+
+### Added
+
+- triple the resolution and let water erode and soak into sand ([#7](https://github.com/stefanmo/sandbox/pull/7))
+- move the tools into a toolbar below the sand area ([#5](https://github.com/stefanmo/sandbox/pull/5))
+
 ## [1.4.0](https://github.com/stefanmo/sandbox/compare/v1.3.0...v1.4.0) - 2026-12-18
 
 ### Fixed
